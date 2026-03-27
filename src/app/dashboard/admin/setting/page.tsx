@@ -1,29 +1,29 @@
 import { redirect } from "next/navigation";
-import UserDashboardClient from "@/app/dashboard/user-dashboard-client";
+import AdminDashboardClient from "@/app/dashboard/admin-dashboard-client";
 import DashboardShell from "@/app/dashboard/dashboard-shell";
-import { getUserOverview } from "@/lib/user-dashboard";
+import { getAdminOverview } from "@/lib/admin";
 import {
   getDashboardLinks,
   renderDatabaseConfigWarning,
   requireDashboardUser,
 } from "@/lib/dashboard-session";
 
-export default async function DashboardUserNotifikasiPage() {
+export default async function DashboardAdminSettingPage() {
   const user = await requireDashboardUser();
   if (!user) {
     return renderDatabaseConfigWarning();
   }
-  if (user.role !== "user") {
+  if (user.role !== "admin") {
     redirect("/dashboard");
   }
 
-  const overview = await getUserOverview(user.id);
+  const overview = await getAdminOverview();
   return (
     <DashboardShell
       user={{ name: user.name, email: user.email, role: user.role }}
       links={getDashboardLinks(user.role)}
     >
-      <UserDashboardClient initialOverview={overview} section="notifikasi" />
+      <AdminDashboardClient initialOverview={overview} section="setting" />
     </DashboardShell>
   );
 }

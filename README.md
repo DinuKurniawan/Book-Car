@@ -37,6 +37,8 @@ Catatan: untuk produksi, **jangan** aktifkan `ENABLE_DEFAULT_USERS`.
 - `POST /api/admin/maintenance`
 - `PATCH /api/admin/maintenance`
 - `PATCH /api/admin/notifications`
+- `GET /api/admin/settings`
+- `PATCH /api/admin/settings`
 
 ### Booking pelanggan
 - Booking pelanggan dilakukan via WhatsApp dari halaman utama (`/`).

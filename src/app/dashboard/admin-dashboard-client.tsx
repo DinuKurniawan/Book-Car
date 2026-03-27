@@ -13,6 +13,15 @@ type BookingStatus =
   | "cancelled";
 type PaymentStatus = "pending" | "confirmed" | "refunded" | "failed";
 type MaintenanceStatus = "pending" | "in_progress" | "done";
+type AdminSettings = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: "admin";
+  isVerified: boolean;
+  isSuspended: boolean;
+};
 
 type AdminOverview = {
   stats: {
@@ -110,20 +119,28 @@ type Props = {
     | "pembayaran"
     | "operasional"
     | "notifikasi"
-    | "audit";
+    | "audit"
+    | "setting";
 };
+
+const SEAT_OPTIONS = ["2", "4", "5", "6", "7", "8"] as const;
+const FUEL_OPTIONS = ["Bensin", "Solar", "Listrik", "Hybrid"] as const;
+const TRANSMISSION_OPTIONS = ["Automatic", "Manual"] as const;
+const OTHER_OPTION = "__other__";
 
 async function parseResponse(response: Response) {
   const payload = (await response.json()) as { message?: string };
   if (!response.ok) {
     throw new Error(payload.message ?? "Request gagal.");
   }
+  return payload;
 }
 
 export default function AdminDashboardClient({ initialOverview, section = "summary" }: Props) {
   const [overview, setOverview] = useState(initialOverview);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [carDraft, setCarDraft] = useState({
     name: "",
     brand: "",
@@ -161,6 +178,17 @@ export default function AdminDashboardClient({ initialOverview, section = "summa
     title: "",
     dueDate: "",
   });
+  const [settings, setSettings] = useState<AdminSettings | null>(null);
+  const [profileDraft, setProfileDraft] = useState({
+    name: "",
+    email: "",
+    phone: "",
+  });
+  const [passwordDraft, setPasswordDraft] = useState({
+    currentPassword: "",
+    newPassword: "",
+    confirmNewPassword: "",
+  });
 
   async function reloadOverview() {
     const response = await fetch("/api/admin/overview", { cache: "no-store" });
@@ -174,6 +202,7 @@ export default function AdminDashboardClient({ initialOverview, section = "summa
   async function runAction(action: () => Promise<void>) {
     setIsLoading(true);
     setError("");
+    setSuccess("");
     try {
       await action();
       await reloadOverview();
@@ -284,12 +313,150 @@ export default function AdminDashboardClient({ initialOverview, section = "summa
   const showOperasional = section === "operasional";
   const showNotifikasi = section === "notifikasi";
   const showAudit = section === "audit";
+  const showSetting = section === "setting";
+  const carDraftSeatSelectValue = SEAT_OPTIONS.includes(carDraft.seats as (typeof SEAT_OPTIONS)[number])
+    ? carDraft.seats
+    : OTHER_OPTION;
+  const carDraftFuelSelectValue = FUEL_OPTIONS.includes(
+    carDraft.fuelType as (typeof FUEL_OPTIONS)[number],
+  )
+    ? carDraft.fuelType
+    : OTHER_OPTION;
+  const carDraftTransmissionSelectValue = TRANSMISSION_OPTIONS.includes(
+    carDraft.transmission as (typeof TRANSMISSION_OPTIONS)[number],
+  )
+    ? carDraft.transmission
+    : OTHER_OPTION;
+  const carEditSeatSelectValue = SEAT_OPTIONS.includes(
+    carEditDraft.seats as (typeof SEAT_OPTIONS)[number],
+  )
+    ? carEditDraft.seats
+    : OTHER_OPTION;
+  const carEditFuelSelectValue = FUEL_OPTIONS.includes(
+    carEditDraft.fuelType as (typeof FUEL_OPTIONS)[number],
+  )
+    ? carEditDraft.fuelType
+    : OTHER_OPTION;
+  const carEditTransmissionSelectValue = TRANSMISSION_OPTIONS.includes(
+    carEditDraft.transmission as (typeof TRANSMISSION_OPTIONS)[number],
+  )
+    ? carEditDraft.transmission
+    : OTHER_OPTION;
+
+  async function loadAdminSettings() {
+    const response = await fetch("/api/admin/settings", { cache: "no-store" });
+    const payload = (await response.json()) as { settings?: AdminSettings; message?: string };
+    if (!response.ok || !payload.settings) {
+      throw new Error(payload.message ?? "Gagal memuat setting admin.");
+    }
+    setSettings(payload.settings);
+    setProfileDraft({
+      name: payload.settings.name,
+      email: payload.settings.email,
+      phone: payload.settings.phone ?? "",
+    });
+  }
+
+  useEffect(() => {
+    if (!showSetting) {
+      return;
+    }
+    setIsLoading(true);
+    setError("");
+    setSuccess("");
+    void loadAdminSettings()
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : "Gagal memuat setting admin.");
+      })
+      .finally(() => setIsLoading(false));
+  }, [showSetting]);
+
+  async function handleSaveAdminProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!profileDraft.name.trim() || !profileDraft.email.trim()) {
+      setError("Nama dan email admin wajib diisi.");
+      setSuccess("");
+      return;
+    }
+    setIsLoading(true);
+    setError("");
+    setSuccess("");
+    try {
+      const response = await fetch("/api/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "profile",
+          name: profileDraft.name,
+          email: profileDraft.email,
+          phone: profileDraft.phone,
+        }),
+      });
+      const payload = await parseResponse(response);
+      await loadAdminSettings();
+      setSuccess(payload.message ?? "Profil admin diperbarui.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal memperbarui profil admin.");
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function handleUpdateAdminPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (
+      !passwordDraft.currentPassword ||
+      !passwordDraft.newPassword ||
+      !passwordDraft.confirmNewPassword
+    ) {
+      setError("Semua field password wajib diisi.");
+      setSuccess("");
+      return;
+    }
+    if (passwordDraft.newPassword !== passwordDraft.confirmNewPassword) {
+      setError("Konfirmasi password baru tidak cocok.");
+      setSuccess("");
+      return;
+    }
+    setIsLoading(true);
+    setError("");
+    setSuccess("");
+    try {
+      const response = await fetch("/api/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "password",
+          currentPassword: passwordDraft.currentPassword,
+          newPassword: passwordDraft.newPassword,
+          confirmNewPassword: passwordDraft.confirmNewPassword,
+        }),
+      });
+      const payload = await parseResponse(response);
+      setPasswordDraft({
+        currentPassword: "",
+        newPassword: "",
+        confirmNewPassword: "",
+      });
+      setSuccess(payload.message ?? "Password admin berhasil diperbarui.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal memperbarui password.");
+    } finally {
+      setIsLoading(false);
+    }
+  }
 
   return (
     <div className="space-y-8">
       {error ? (
         <p className="rounded-2xl border border-rose-300/30 bg-rose-400/10 px-4 py-3 text-sm text-rose-100 shadow-[0_0_20px_rgba(251,113,133,0.14)]">
           {error}
+        </p>
+      ) : null}
+
+      {success ? (
+        <p className="rounded-2xl border border-emerald-300/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100 shadow-[0_0_20px_rgba(16,185,129,0.14)]">
+          {success}
         </p>
       ) : null}
 
@@ -436,38 +603,85 @@ export default function AdminDashboardClient({ initialOverview, section = "summa
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <select
-                value={carDraft.seats}
-                onChange={(event) => setCarDraft((prev) => ({ ...prev, seats: event.target.value }))}
-                className="rounded-xl border border-white/20 bg-zinc-950/70 px-4 py-2"
-              >
-                <option value="2">2 Kursi</option>
-                <option value="4">4 Kursi</option>
-                <option value="5">5 Kursi</option>
-                <option value="6">6 Kursi</option>
-                <option value="7">7 Kursi</option>
-                <option value="8">8 Kursi</option>
-              </select>
-              <select
-                value={carDraft.transmission}
+                value={carDraftSeatSelectValue}
                 onChange={(event) =>
-                  setCarDraft((prev) => ({ ...prev, transmission: event.target.value }))
+                  setCarDraft((prev) => ({
+                    ...prev,
+                    seats: event.target.value === OTHER_OPTION ? "" : event.target.value,
+                  }))
                 }
                 className="rounded-xl border border-white/20 bg-zinc-950/70 px-4 py-2"
               >
-                <option value="Automatic">Automatic</option>
-                <option value="Manual">Manual</option>
+                {SEAT_OPTIONS.map((seat) => (
+                  <option key={seat} value={seat}>
+                    {seat} Kursi
+                  </option>
+                ))}
+                <option value={OTHER_OPTION}>Lainnya</option>
               </select>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
               <select
-                value={carDraft.fuelType}
-                onChange={(event) => setCarDraft((prev) => ({ ...prev, fuelType: event.target.value }))}
+                value={carDraftTransmissionSelectValue}
+                onChange={(event) =>
+                  setCarDraft((prev) => ({
+                    ...prev,
+                    transmission: event.target.value === OTHER_OPTION ? "" : event.target.value,
+                  }))
+                }
                 className="rounded-xl border border-white/20 bg-zinc-950/70 px-4 py-2"
               >
-                <option value="Bensin">Bensin</option>
-                <option value="Solar">Solar</option>
-                <option value="Listrik">Listrik</option>
-                <option value="Hybrid">Hybrid</option>
+                {TRANSMISSION_OPTIONS.map((transmission) => (
+                  <option key={transmission} value={transmission}>
+                    {transmission}
+                  </option>
+                ))}
+                <option value={OTHER_OPTION}>Lainnya</option>
+              </select>
+            </div>
+            {carDraftSeatSelectValue === OTHER_OPTION || carDraftTransmissionSelectValue === OTHER_OPTION ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {carDraftSeatSelectValue === OTHER_OPTION ? (
+                  <input
+                    type="number"
+                    min={1}
+                    value={carDraft.seats}
+                    onChange={(event) =>
+                      setCarDraft((prev) => ({ ...prev, seats: event.target.value }))
+                    }
+                    placeholder="Jumlah kursi lainnya"
+                    className="rounded-xl border border-white/20 bg-zinc-950/70 px-4 py-2"
+                  />
+                ) : (
+                  <div />
+                )}
+                {carDraftTransmissionSelectValue === OTHER_OPTION ? (
+                  <input
+                    value={carDraft.transmission}
+                    onChange={(event) =>
+                      setCarDraft((prev) => ({ ...prev, transmission: event.target.value }))
+                    }
+                    placeholder="Transmisi lainnya"
+                    className="rounded-xl border border-white/20 bg-zinc-950/70 px-4 py-2"
+                  />
+                ) : null}
+              </div>
+            ) : null}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <select
+                value={carDraftFuelSelectValue}
+                onChange={(event) =>
+                  setCarDraft((prev) => ({
+                    ...prev,
+                    fuelType: event.target.value === OTHER_OPTION ? "" : event.target.value,
+                  }))
+                }
+                className="rounded-xl border border-white/20 bg-zinc-950/70 px-4 py-2"
+              >
+                {FUEL_OPTIONS.map((fuelType) => (
+                  <option key={fuelType} value={fuelType}>
+                    {fuelType}
+                  </option>
+                ))}
+                <option value={OTHER_OPTION}>Lainnya</option>
               </select>
               <input
                 type="number"
@@ -480,6 +694,14 @@ export default function AdminDashboardClient({ initialOverview, section = "summa
                 className="rounded-xl border border-white/20 bg-zinc-950/70 px-4 py-2"
               />
             </div>
+            {carDraftFuelSelectValue === OTHER_OPTION ? (
+              <input
+                value={carDraft.fuelType}
+                onChange={(event) => setCarDraft((prev) => ({ ...prev, fuelType: event.target.value }))}
+                placeholder="BBM lainnya"
+                className="rounded-xl border border-white/20 bg-zinc-950/70 px-4 py-2"
+              />
+            ) : null}
             <div>
               <input
                 ref={carImageInputRef}
@@ -608,6 +830,9 @@ export default function AdminDashboardClient({ initialOverview, section = "summa
                         !carEditDraft.name.trim() ||
                         !carEditDraft.brand.trim() ||
                         !carEditDraft.category.trim() ||
+                        !carEditDraft.seats ||
+                        !carEditDraft.fuelType.trim() ||
+                        !carEditDraft.transmission.trim() ||
                         !carEditDraft.pricePerDay
                       ) {
                         setError("Lengkapi data edit armada.");
@@ -659,38 +884,89 @@ export default function AdminDashboardClient({ initialOverview, section = "summa
                       className="rounded-lg border border-white/20 bg-zinc-900 px-3 py-2 text-sm"
                       placeholder="Kategori"
                     />
-                    <input
-                      type="number"
-                      min={2}
-                      value={carEditDraft.seats}
-                      onChange={(event) =>
-                        setCarEditDraft((prev) => ({ ...prev, seats: event.target.value }))
-                      }
-                      className="rounded-lg border border-white/20 bg-zinc-900 px-3 py-2 text-sm"
-                      placeholder="Jumlah kursi"
-                    />
                     <select
-                      value={carEditDraft.transmission}
+                      value={carEditSeatSelectValue}
                       onChange={(event) =>
-                        setCarEditDraft((prev) => ({ ...prev, transmission: event.target.value }))
+                        setCarEditDraft((prev) => ({
+                          ...prev,
+                          seats: event.target.value === OTHER_OPTION ? "" : event.target.value,
+                        }))
                       }
                       className="rounded-lg border border-white/20 bg-zinc-900 px-3 py-2 text-sm"
                     >
-                      <option value="Automatic">Automatic</option>
-                      <option value="Manual">Manual</option>
+                      {SEAT_OPTIONS.map((seat) => (
+                        <option key={seat} value={seat}>
+                          {seat} Kursi
+                        </option>
+                      ))}
+                      <option value={OTHER_OPTION}>Lainnya</option>
                     </select>
                     <select
-                      value={carEditDraft.fuelType}
+                      value={carEditTransmissionSelectValue}
                       onChange={(event) =>
-                        setCarEditDraft((prev) => ({ ...prev, fuelType: event.target.value }))
+                        setCarEditDraft((prev) => ({
+                          ...prev,
+                          transmission: event.target.value === OTHER_OPTION ? "" : event.target.value,
+                        }))
                       }
                       className="rounded-lg border border-white/20 bg-zinc-900 px-3 py-2 text-sm"
                     >
-                      <option value="Bensin">Bensin</option>
-                      <option value="Solar">Solar</option>
-                      <option value="Listrik">Listrik</option>
-                      <option value="Hybrid">Hybrid</option>
+                      {TRANSMISSION_OPTIONS.map((transmission) => (
+                        <option key={transmission} value={transmission}>
+                          {transmission}
+                        </option>
+                      ))}
+                      <option value={OTHER_OPTION}>Lainnya</option>
                     </select>
+                    <select
+                      value={carEditFuelSelectValue}
+                      onChange={(event) =>
+                        setCarEditDraft((prev) => ({
+                          ...prev,
+                          fuelType: event.target.value === OTHER_OPTION ? "" : event.target.value,
+                        }))
+                      }
+                      className="rounded-lg border border-white/20 bg-zinc-900 px-3 py-2 text-sm"
+                    >
+                      {FUEL_OPTIONS.map((fuelType) => (
+                        <option key={fuelType} value={fuelType}>
+                          {fuelType}
+                        </option>
+                      ))}
+                      <option value={OTHER_OPTION}>Lainnya</option>
+                    </select>
+                    {carEditSeatSelectValue === OTHER_OPTION ? (
+                      <input
+                        type="number"
+                        min={1}
+                        value={carEditDraft.seats}
+                        onChange={(event) =>
+                          setCarEditDraft((prev) => ({ ...prev, seats: event.target.value }))
+                        }
+                        className="rounded-lg border border-white/20 bg-zinc-900 px-3 py-2 text-sm"
+                        placeholder="Jumlah kursi lainnya"
+                      />
+                    ) : null}
+                    {carEditTransmissionSelectValue === OTHER_OPTION ? (
+                      <input
+                        value={carEditDraft.transmission}
+                        onChange={(event) =>
+                          setCarEditDraft((prev) => ({ ...prev, transmission: event.target.value }))
+                        }
+                        className="rounded-lg border border-white/20 bg-zinc-900 px-3 py-2 text-sm"
+                        placeholder="Transmisi lainnya"
+                      />
+                    ) : null}
+                    {carEditFuelSelectValue === OTHER_OPTION ? (
+                      <input
+                        value={carEditDraft.fuelType}
+                        onChange={(event) =>
+                          setCarEditDraft((prev) => ({ ...prev, fuelType: event.target.value }))
+                        }
+                        className="rounded-lg border border-white/20 bg-zinc-900 px-3 py-2 text-sm"
+                        placeholder="BBM lainnya"
+                      />
+                    ) : null}
                     <input
                       type="number"
                       min={1}
@@ -1087,6 +1363,121 @@ export default function AdminDashboardClient({ initialOverview, section = "summa
             </tbody>
           </table>
         </div>
+      </section>
+      ) : null}
+
+      {showSetting ? (
+      <section className="grid gap-6 xl:grid-cols-2">
+        <article className="rounded-2xl border border-white/10 bg-zinc-900/70 p-6">
+          <h2 className="text-xl font-semibold">Profil Admin</h2>
+          <p className="mt-2 text-sm text-zinc-400">
+            Perbarui informasi akun admin yang aktif untuk kebutuhan operasional harian.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2 text-xs">
+            <span className="rounded-full border border-cyan-300/30 bg-cyan-400/10 px-3 py-1 text-cyan-100">
+              Role: {settings?.role ?? "admin"}
+            </span>
+            <span
+              className={`rounded-full border px-3 py-1 ${
+                settings?.isSuspended
+                  ? "border-rose-300/30 bg-rose-400/10 text-rose-100"
+                  : "border-emerald-300/30 bg-emerald-400/10 text-emerald-100"
+              }`}
+            >
+              Status: {settings?.isSuspended ? "Suspended" : "Active"}
+            </span>
+            <span
+              className={`rounded-full border px-3 py-1 ${
+                settings?.isVerified
+                  ? "border-emerald-300/30 bg-emerald-400/10 text-emerald-100"
+                  : "border-amber-300/30 bg-amber-400/10 text-amber-100"
+              }`}
+            >
+              Verifikasi: {settings?.isVerified ? "Terverifikasi" : "Belum"}
+            </span>
+          </div>
+          <form className="mt-5 grid gap-3" onSubmit={handleSaveAdminProfile}>
+            <input
+              value={profileDraft.name}
+              onChange={(event) =>
+                setProfileDraft((prev) => ({ ...prev, name: event.target.value }))
+              }
+              placeholder="Nama admin"
+              className="rounded-xl border border-white/20 bg-zinc-950/70 px-4 py-2"
+            />
+            <input
+              type="email"
+              value={profileDraft.email}
+              onChange={(event) =>
+                setProfileDraft((prev) => ({ ...prev, email: event.target.value }))
+              }
+              placeholder="Email admin"
+              className="rounded-xl border border-white/20 bg-zinc-950/70 px-4 py-2"
+            />
+            <input
+              type="tel"
+              value={profileDraft.phone}
+              onChange={(event) =>
+                setProfileDraft((prev) => ({ ...prev, phone: event.target.value }))
+              }
+              placeholder="Nomor WhatsApp"
+              className="rounded-xl border border-white/20 bg-zinc-950/70 px-4 py-2"
+            />
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="rounded-full bg-cyan-400 px-4 py-2 font-semibold text-zinc-950 disabled:opacity-60"
+            >
+              Simpan Profil
+            </button>
+          </form>
+        </article>
+
+        <article className="rounded-2xl border border-white/10 bg-zinc-900/70 p-6">
+          <h2 className="text-xl font-semibold">Keamanan Akun</h2>
+          <p className="mt-2 text-sm text-zinc-400">
+            Atur password admin dan kebijakan sesi untuk meningkatkan keamanan dashboard.
+          </p>
+          <form className="mt-5 grid gap-3" onSubmit={handleUpdateAdminPassword}>
+            <input
+              type="password"
+              value={passwordDraft.currentPassword}
+              onChange={(event) =>
+                setPasswordDraft((prev) => ({ ...prev, currentPassword: event.target.value }))
+              }
+              placeholder="Password saat ini"
+              className="rounded-xl border border-white/20 bg-zinc-950/70 px-4 py-2"
+            />
+            <input
+              type="password"
+              value={passwordDraft.newPassword}
+              onChange={(event) =>
+                setPasswordDraft((prev) => ({ ...prev, newPassword: event.target.value }))
+              }
+              placeholder="Password baru"
+              className="rounded-xl border border-white/20 bg-zinc-950/70 px-4 py-2"
+            />
+            <input
+              type="password"
+              value={passwordDraft.confirmNewPassword}
+              onChange={(event) =>
+                setPasswordDraft((prev) => ({ ...prev, confirmNewPassword: event.target.value }))
+              }
+              placeholder="Konfirmasi password baru"
+              className="rounded-xl border border-white/20 bg-zinc-950/70 px-4 py-2"
+            />
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="rounded-full bg-violet-400 px-4 py-2 font-semibold text-zinc-950 disabled:opacity-60"
+            >
+              Update Password
+            </button>
+          </form>
+          <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-400/10 px-3 py-2 text-xs text-amber-100">
+            Disarankan ganti password admin secara berkala dan hindari berbagi akun antar operator.
+          </div>
+        </article>
       </section>
       ) : null}
     </div>

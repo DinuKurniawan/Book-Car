@@ -50,6 +50,7 @@ export function getDashboardLinks(role: "admin" | "user") {
     { href: "/dashboard/admin/armada", label: "Armada" },
     { href: "/dashboard/admin/operasional", label: "Operasional" },
     { href: "/dashboard/admin/notifikasi", label: "Notifikasi" },
+    { href: "/dashboard/admin/setting", label: "Setting" },
     { href: "/dashboard/admin/audit", label: "Audit Log" },
   ];
 }

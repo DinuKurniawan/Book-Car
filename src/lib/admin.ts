@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { getPool, ensureAdminSchema } from "@/lib/db";
-import type { UserRole } from "@/lib/auth";
+import { hashPassword, normalizeEmail, verifyPassword, type UserRole } from "@/lib/auth";
 
 export type CarStatus = "available" | "rented" | "service";
 export type BookingStatus =
@@ -97,6 +97,16 @@ export type AdminOverview = {
     details: Record<string, unknown>;
     createdAt: string;
   }>;
+};
+
+export type AdminSettings = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  isVerified: boolean;
+  isSuspended: boolean;
 };
 
 function toId() {
@@ -794,6 +804,136 @@ export async function markNotificationRead(
     entityType: "notification",
     entityId: input.notificationId,
     details: { isRead: input.isRead },
+  });
+}
+
+export async function getAdminSettings(adminUserId: string): Promise<AdminSettings> {
+  await ensureAdminSchema();
+  const result = await getPool().query<{
+    id: string;
+    name: string;
+    email: string;
+    phone: string;
+    role: UserRole;
+    is_verified: boolean;
+    is_suspended: boolean;
+  }>(
+    `
+      SELECT id, name, email, phone, role, is_verified, is_suspended
+      FROM users
+      WHERE id = $1
+      LIMIT 1
+    `,
+    [adminUserId],
+  );
+  const row = result.rows[0];
+  if (!row) {
+    throw new Error("Admin tidak ditemukan.");
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    phone: row.phone ?? "",
+    role: row.role,
+    isVerified: row.is_verified,
+    isSuspended: row.is_suspended,
+  };
+}
+
+export async function updateAdminProfile(
+  input: { adminUserId: string; name: string; email: string; phone: string },
+) {
+  await ensureAdminSchema();
+
+  const name = input.name.trim();
+  const email = normalizeEmail(input.email);
+  const phone = input.phone.trim();
+  if (!name || !email) {
+    throw new Error("Nama dan email wajib diisi.");
+  }
+
+  const duplicate = await getPool().query<{ id: string }>(
+    `
+      SELECT id
+      FROM users
+      WHERE email = $1 AND id != $2
+      LIMIT 1
+    `,
+    [email, input.adminUserId],
+  );
+  if (duplicate.rowCount && duplicate.rowCount > 0) {
+    throw new Error("Email sudah digunakan akun lain.");
+  }
+
+  const result = await getPool().query(
+    `
+      UPDATE users
+      SET name = $1, email = $2, phone = $3
+      WHERE id = $4
+    `,
+    [name, email, phone, input.adminUserId],
+  );
+  if (result.rowCount === 0) {
+    throw new Error("Admin tidak ditemukan.");
+  }
+
+  await writeAuditLog({
+    adminUserId: input.adminUserId,
+    action: "UPDATE_ADMIN_PROFILE",
+    entityType: "user",
+    entityId: input.adminUserId,
+    details: { name, email, phone },
+  });
+}
+
+export async function updateAdminPassword(input: {
+  adminUserId: string;
+  currentPassword: string;
+  newPassword: string;
+}) {
+  await ensureAdminSchema();
+  const currentPassword = input.currentPassword;
+  const newPassword = input.newPassword;
+  if (!currentPassword || !newPassword) {
+    throw new Error("Password wajib diisi.");
+  }
+  if (newPassword.length < 8) {
+    throw new Error("Password baru minimal 8 karakter.");
+  }
+
+  const result = await getPool().query<{ password_hash: string }>(
+    `
+      SELECT password_hash
+      FROM users
+      WHERE id = $1
+      LIMIT 1
+    `,
+    [input.adminUserId],
+  );
+  const row = result.rows[0];
+  if (!row) {
+    throw new Error("Admin tidak ditemukan.");
+  }
+  if (!verifyPassword(currentPassword, row.password_hash)) {
+    throw new Error("Password saat ini tidak sesuai.");
+  }
+  if (verifyPassword(newPassword, row.password_hash)) {
+    throw new Error("Password baru harus berbeda dari password saat ini.");
+  }
+
+  const passwordHash = hashPassword(newPassword);
+  await getPool().query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [
+    passwordHash,
+    input.adminUserId,
+  ]);
+
+  await writeAuditLog({
+    adminUserId: input.adminUserId,
+    action: "UPDATE_ADMIN_PASSWORD",
+    entityType: "user",
+    entityId: input.adminUserId,
+    details: { updated: true },
   });
 }
 
