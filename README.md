@@ -1,5 +1,46 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Environment
+
+Auth sekarang menggunakan PostgreSQL. Tambahkan environment variable berikut:
+
+```bash
+DATABASE_URL=postgresql://username:password@localhost:5432/book_car
+```
+
+Schema auth (`users`, `sessions`) serta schema dashboard (`cars`, `bookings`, `payments`, `maintenance_tasks`, `admin_notifications`, `audit_logs`) akan dibuat otomatis saat endpoint dipanggil.
+
+Untuk development lokal saja, Anda bisa mengaktifkan seed akun default (opsional):
+
+```bash
+ENABLE_DEFAULT_USERS=true
+SEED_ADMIN_PASSWORD=YourStrongAdminPassword
+```
+
+Catatan: untuk produksi, **jangan** aktifkan `ENABLE_DEFAULT_USERS`.
+
+## API ringkas
+
+### Auth
+- `POST /api/auth/register` (dinonaktifkan, booking diarahkan via WhatsApp)
+- `POST /api/auth/login`
+- `GET /api/auth/me`
+- `POST /api/auth/logout`
+
+### Admin dashboard
+- `GET /api/admin/overview`
+- `POST /api/admin/cars`
+- `PATCH /api/admin/cars`
+- `PATCH /api/admin/bookings`
+- `PATCH /api/admin/users`
+- `PATCH /api/admin/payments`
+- `POST /api/admin/maintenance`
+- `PATCH /api/admin/maintenance`
+- `PATCH /api/admin/notifications`
+
+### Booking pelanggan
+- Booking pelanggan dilakukan via WhatsApp dari halaman utama (`/`).
+
 ## Getting Started
 
 First, run the development server:
@@ -16,10 +57,6 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
@@ -29,8 +66,3 @@ To learn more about Next.js, take a look at the following resources:
 
 You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
