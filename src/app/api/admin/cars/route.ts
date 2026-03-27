@@ -1,7 +1,4 @@
 import { NextResponse } from "next/server";
-import { randomBytes } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { createCar, deleteCar, updateCarDetails, updateCarStatus, type CarStatus } from "@/lib/admin";
 import { getCurrentSessionUser } from "@/lib/session";
 import { isDatabaseConfigError } from "@/lib/db";
@@ -72,13 +69,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: "Ukuran gambar maksimal 5MB." }, { status: 400 });
     }
 
-    const uploadDir = path.join(process.cwd(), "public", "uploads", "cars");
-    await mkdir(uploadDir, { recursive: true });
-    const extension =
-      image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
-    const filename = `${Date.now()}-${randomBytes(6).toString("hex")}.${extension}`;
-    const targetPath = path.join(uploadDir, filename);
-    await writeFile(targetPath, Buffer.from(bytes));
+    const base64Image = Buffer.from(bytes).toString("base64");
+    const imageUrl = `data:${image.type};base64,${base64Image}`;
 
     await createCar(
       {
@@ -88,7 +80,7 @@ export async function POST(request: Request) {
         seats,
         fuelType,
         transmission,
-        imageUrl: `/uploads/cars/${filename}`,
+        imageUrl,
         pricePerDay,
       },
       auth.sessionUser.id,
